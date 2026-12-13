@@ -1,0 +1,29 @@
+# Python
+__pycache__/
+*.py[cod]
+*.log
+*.log.1
+brightness_server.log*
+
+# Android / build artifacts
+*.apk
+*.aab
+*.dex
+*.class
+classes/
+build/
+out/
+bin/
+obj/
+
+# signing material -- NEVER commit
+*.keystore
+*.jks
+*.pem
+
+# OS / editors
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
+.idea/
