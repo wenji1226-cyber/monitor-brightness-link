@@ -40,6 +40,20 @@ TYPE_LIGHT 光感                     brightness_server.py  (端口 8770)
 
 详见 [docs/CURVE.md](docs/CURVE.md)。
 
+## 界面
+
+<p align="center">
+  <img src="docs/app-screenshot.jpg" width="300" alt="安卓端界面：环境 21 lux，目标 36 nits，建议 26%">
+</p>
+
+手机端只做三件事：读环境照度、按文献曲线算出**目标亮度（nits）**、换算成显示器的百分比。手动模式点「立即应用」，自动模式持续推送（差值 ≥2%、间隔 ≥1.2s）。
+
+<p align="center">
+  <img src="docs/twinkle-tray-coexist.png" width="620" alt="Twinkle Tray 设置：关闭启动时调整亮度">
+</p>
+
+推荐与 [Twinkle Tray](https://github.com/xanderfrangos/twinkle-tray) 共存：让它只负责手动微调（托盘滑块、快捷键），**关掉它的「启动时调整亮度」**，把自动调节完全交给本项目。两者写的是同一个 DDC/CI 寄存器（VCP 0x10），不会损坏硬件，但同时做自动调节会互相顶掉对方的设置。
+
 ## 快速开始
 
 ### 1. PC 端（Windows 10/11）
