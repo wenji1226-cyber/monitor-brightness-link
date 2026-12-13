@@ -66,6 +66,15 @@ python server/brightness_server.py
 首次运行会打印局域网地址，例如 `http://192.168.1.23:8770`。
 首次被手机访问时，Windows 会弹防火墙提示，勾选**专用网络**并允许。
 
+正常启动的输出是这样（`start:` 那行会顺便报出显示器名和当前亮度，可以用来确认 DDC/CI 通道通不通）：
+
+```text
+start: monitor=Philips Generic Monitor brightness=28
+listening: http://192.168.3.3:8770
+```
+
+如果已经有实例在跑，第二次启动只会打印 `skip: 8770 已有实例在运行，本次退出` 然后退出——这是防止两个进程抢同一个端口的保护（Windows 的 `SO_REUSEADDR` 默认允许重复绑定，连接会随机落到其中之一，表现就是"有时能连有时不能"）。
+
 确认显示器支持 DDC/CI 写入：
 
 ```powershell
