@@ -18,19 +18,30 @@
 | DeskBrightness | 思路一致，但依赖 ADB + 开发者选项，手机重启后无线调试常掉配对 |
 | 显示器自带"智能亮度" | 入门型号基本没有；有也常常和软件控制打架 |
 
-这个项目的取舍：**免 ADB、免 root、免装第三方桌面端**，PC 侧只有一个 Python 文件和两个批处理。
+这个项目的取舍：**免 ADB、免 root、免装第三方桌面端**，PC 侧只有一个 Python 文件（Windows 两个批处理，Linux 一个 shell 脚本）。
+
+## 平台支持
+
+同一份 `brightness_server.py`，按 `sys.platform` 选择后端：
+
+| 平台 | 后端 | 说明 |
+|---|---|---|
+| Windows 10/11 | `screen_brightness_control` → DDC/CI (VCP 0x10) | 主力环境；日志写在脚本同目录 |
+| Linux 桌面（Pop!_OS / Ubuntu 等） | `ddcutil` → DDC/CI | 需系统包 `ddcutil` 且当前用户在 `i2c` 组；日志写在 `~/.config/brightness_server/` |
+
+Linux 侧的依赖、权限与 systemd 自启见 [docs/LINUX.md](docs/LINUX.md)。
 
 ## 架构
 
 ```
-[安卓手机]                          [Windows PC]
-TYPE_LIGHT 光感                     brightness_server.py  (端口 8770)
-   │  lux                                │
-   ├─ EMA 低通滤波                       ├─ GET /set?v=NN  ──► screen_brightness_control
-   ├─ lux → 目标 nits（文献曲线）         │                        │
-   ├─ nits → 面板百分比（幂律反解）        ├─ GET /api/state          ▼
-   └─ HTTP over LAN ─────────────────►   └─ GET /app.apk       DDC/CI (VCP 0x10)
-                                                                 显示器背光
+[安卓手机]                       [Windows / Linux PC]
+TYPE_LIGHT 光感                  brightness_server.py  (端口 8770)
+   │  lux                             │
+   ├─ EMA 低通滤波                    ├─ GET /set?v=NN  ──► sbc(Windows) / ddcutil(Linux)
+   ├─ lux → 目标 nits（文献曲线）      │                        │
+   ├─ nits → 面板百分比（幂律反解）     ├─ GET /api/state          ▼
+   └─ HTTP over LAN ──────────────►  └─ GET /app.apk       DDC/CI (VCP 0x10)
+                                                              显示器背光
 ```
 
 两段式换算是本项目与同类工具最主要的不同：
@@ -56,7 +67,9 @@ TYPE_LIGHT 光感                     brightness_server.py  (端口 8770)
 
 ## 快速开始
 
-### 1. PC 端（Windows 10/11）
+### 1. PC 端
+
+#### Windows 10/11
 
 ```powershell
 pip install screen_brightness_control
@@ -84,6 +97,24 @@ python -m screen_brightness_control -d 0 -s 40
 
 > 注意：这个库里方法名是 `vcp`（不是 `ddc`）；部分 Python 版本不会生成 `sbc.exe`，用 `python -m` 调用更稳。
 
+#### Linux（Pop!_OS / Ubuntu 等）
+
+```bash
+sudo apt install ddcutil
+sudo usermod -aG i2c "$USER"        # 加入 i2c 组后需重新登录
+ddcutil detect                      # 应列出显示器与 I2C bus 号
+./server/start-server.sh            # 等价于 python3 server/brightness_server.py
+```
+
+启动输出里会带平台与总线号，可据此确认后端探测成功：
+
+```text
+start: platform=linux monitor=... brightness=...
+listening: http://192.168.1.23:8770
+```
+
+若 `ddcutil detect` 报权限错误，说明 `i2c` 组未生效（需注销重登）。完整说明见 [docs/LINUX.md](docs/LINUX.md)。
+
 ### 2. 安卓端
 
 APK 未随仓库提供（仅发布源码）。自行构建步骤见 [docs/BUILD.md](docs/BUILD.md)，**无需 Gradle / Android Studio**，只用 `aapt2 + javac + d8 + apksigner`。
@@ -107,6 +138,8 @@ APK 未随仓库提供（仅发布源码）。自行构建步骤见 [docs/BUILD.
 | GET | `/api/set?v=40` | 同上 |
 | GET | `/api/fade?v=40` | 平滑过渡 |
 | GET | `/api/state` | `{"brightness":40,"monitor":"...","error":""}` |
+| GET | `/lux?e=18` | PC 端按文献曲线算 `lux → nits → %`，返回 `{"lux":18,"pct":25,"nits":33.9}` |
+| GET | `/state` | 诊断：`{"platform":"win32","port":8770,"bus":null,"last_pct":40,"uptime_s":...}` |
 | GET | `/app.apk` | 下载同目录下最新 APK |
 | GET | `/app-version` | `{"build":"1.2","bytes":29075}` |
 
@@ -120,7 +153,8 @@ APK 未随仓库提供（仅发布源码）。自行构建步骤见 [docs/BUILD.
 - **显示器 0% 仍有余亮**，本项目只调背光，不做软件蒙版压暗。
 - **手机光感会被屏幕自身的光污染**：手机正对屏幕时读数偏高，会形成"屏幕变亮 → 读数变高 → 再变亮"的正反馈。请把手机放在屏幕侧面或背对屏幕。
 - **百分比不等于亮度**：不同显示器同一百分比的实际 nits 可能差 3–5 倍，`maxNits` 应按面板规格填写。
-- PC 侧的"自启"未包含在仓库里（各人环境不同），Windows 可自行加 `HKCU\...\Run` 或任务计划。
+- **自启未随仓库提供**：各人环境不同。Windows 用 `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` 指向 `pythonw.exe`（无控制台窗口）；Linux 用 systemd user unit。两种做法、以及"配好了但开机没起来"的排查顺序，见 [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md)。
+- **双系统（Windows + Linux）会让系统时间差一个时区**：Linux 默认把硬件时钟存 UTC，Windows 默认按本地时间读，表现为开机后时间偏 8 小时、约几分钟后被 NTP 拉回，期间写出的日志时间戳不可信。修法同上文档。
 
 ## 参考
 
