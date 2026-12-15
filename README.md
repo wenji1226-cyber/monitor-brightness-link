@@ -153,6 +153,7 @@ APK 未随仓库提供（仅发布源码）。自行构建步骤见 [docs/BUILD.
 - **显示器 0% 仍有余亮**，本项目只调背光，不做软件蒙版压暗。
 - **手机光感会被屏幕自身的光污染**：手机正对屏幕时读数偏高，会形成"屏幕变亮 → 读数变高 → 再变亮"的正反馈。请把手机放在屏幕侧面或背对屏幕。
 - **百分比不等于亮度**：不同显示器同一百分比的实际 nits 可能差 3–5 倍，`maxNits` 应按面板规格填写。
+- **显示器休眠唤醒会回到硬件默认亮度**（本机为 26%）：硬件行为，与软件无关。服务端收到过 `/set` 后会每 5 秒核对硬件并自动拉回目标值（日志出现 `drift: ... -> rewrite`）；运行期间手动用 Twinkle Tray / 显示器按键调亮度会在 ≤5 秒内被拉回目标值。详见 [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md) 第 6 节。
 - **自启未随仓库提供**：各人环境不同。Windows 用 `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` 指向 `pythonw.exe`（无控制台窗口）；Linux 用 systemd user unit。两种做法、以及"配好了但开机没起来"的排查顺序，见 [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md)。
 - **双系统（Windows + Linux）会让系统时间差一个时区**：Linux 默认把硬件时钟存 UTC，Windows 默认按本地时间读，表现为开机后时间偏 8 小时、约几分钟后被 NTP 拉回，期间写出的日志时间戳不可信。修法同上文档。
 

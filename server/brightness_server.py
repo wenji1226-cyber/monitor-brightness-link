@@ -210,12 +210,14 @@ BACKEND = Backend()
 
 # ---------- 写盘合并：手机拖滑块会连发，DDC 一次几百毫秒，必须合并 ----------
 class Writer(object):
-    def __init__(self, backend, min_interval=0.8):
+    def __init__(self, backend, min_interval=0.8, drift_interval=5.0):
         self.b = backend
         self.min_interval = min_interval
+        self.drift_interval = drift_interval   # 漂移守护轮询间隔（秒）
         self._pending = None
         self._cv = threading.Condition()
-        self._last_val = None
+        self._last_val = None      # 最近一次确认落到硬件的值（仅用于减少重复写入）
+        self._target = None        # 最近一次请求的目标值；漂移守护用它复位
         self._job = 0
         self._done = 0
         threading.Thread(target=self._loop, daemon=True).start()
@@ -223,6 +225,7 @@ class Writer(object):
     def put(self, v):
         with self._cv:
             self._pending = v
+            self._target = v
             self._job += 1
             job = self._job
             self._cv.notify()
@@ -238,28 +241,53 @@ class Writer(object):
             time.sleep(0.02)
         return False
 
+    def _still_valid(self, v):
+        """缓存去重前先核对硬件：_last_val 可能已过期（显示器休眠/唤醒或重新上电后自己回到默认值）。"""
+        cur = self.b.read()
+        return cur is not None and cur == v
+
+    def _apply(self, v, note=""):
+        gap = self.min_interval - (time.time() - self.b.last_write_at)
+        if gap > 0:
+            time.sleep(gap)
+        try:
+            self.b.write(v)
+            self._last_val = v
+            say("set %d%%  ok%s" % (v, note))
+        except Exception as e:
+            say("set %d%%  failed: %s" % (v, e))
+            _state["err"] = str(e)
+
     def _loop(self):
         while True:
             with self._cv:
                 while self._pending is None:
-                    self._cv.wait()
-                v = self._pending
-                job = self._job
-                self._pending = None
-            if v == self._last_val:
+                    self._cv.wait(timeout=self.drift_interval)
+                    if self._pending is None and self._target is not None:
+                        break
+                if self._pending is not None:
+                    v = self._pending
+                    job = self._job
+                    self._pending = None
+                else:
+                    v = None
+                    job = None
+            if v is None:
+                # 漂移守护：硬件实际值 ≠ 目标值（如显示器唤醒后回到默认 26）→ 重写目标值
+                with self._cv:
+                    target = self._target
+                if target is None:
+                    continue
+                cur = self.b.read()
+                if cur is not None and cur != target:
+                    say("drift: hw=%d target=%d -> rewrite" % (cur, target))
+                    self._apply(target, " (drift)")
+                continue
+            if v == self._last_val and self._still_valid(v):
                 with self._cv:
                     self._done = max(self._done, job)
                 continue
-            gap = self.min_interval - (time.time() - self.b.last_write_at)
-            if gap > 0:
-                time.sleep(gap)
-            try:
-                self.b.write(v)
-                self._last_val = v
-                say("set %d%%  ok" % v)
-            except Exception as e:
-                say("set %d%%  failed: %s" % (v, e))
-                _state["err"] = str(e)
+            self._apply(v)
             with self._cv:
                 self._done = max(self._done, job)
 
